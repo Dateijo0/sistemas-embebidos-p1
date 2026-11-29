@@ -1,0 +1,106 @@
+# ==============================================================
+# Makefile.prodcons - Productores/consumidor con FreeRTOS (FRDM-KL46Z)
+# Basado en Makefile.fletcher. Colócalo junto al Makefile de la práctica 4
+# (donde está SDK/), con la carpeta prodcons/ que contiene:
+#   main.c  FreeRTOSConfig.h  lcd.c  lcd.h   (lcd.* de la rama lcd del repo)
+#
+# Uso:
+#   make -f Makefile.prodcons          (compila)
+#   make -f Makefile.prodcons flash
+#   make -f Makefile.prodcons clean
+# ==============================================================
+SDK       = SDK
+BOARD_DIR = $(SDK)/boards/frdmkl46z
+HELLO_DIR = $(BOARD_DIR)/demo_apps/hello_world
+DEV       = $(SDK)/devices/MKL46Z4
+PROD_DIR  = prodcons
+
+# --- FreeRTOS del SDK (ajusta estas rutas si en tu SDK están en otro sitio) ---
+RTOS_DIR  = $(SDK)/rtos/freertos
+RTOS_PORT = $(RTOS_DIR)/portable/GCC/ARM_CM0
+RTOS_MEM  = $(RTOS_DIR)/portable/MemMang
+
+OUT = build/prodcons
+
+PREFIX  = arm-none-eabi-
+CC      = $(PREFIX)gcc
+OBJCOPY = $(PREFIX)objcopy
+SIZE    = $(PREFIX)size
+OPENOCD = openocd
+
+ARCH = -mcpu=cortex-m0plus -mthumb
+# -I$(PROD_DIR) va primero para que se use NUESTRO FreeRTOSConfig.h
+INCLUDES = -I$(PROD_DIR) -I$(RTOS_DIR)/include -I$(RTOS_PORT) \
+           -I$(SDK)/CMSIS/Include -I$(SDK)/devices -I$(DEV) \
+           -I$(DEV)/drivers -I$(DEV)/utilities -I$(DEV)/utilities/io \
+           -I$(DEV)/utilities/log -I$(DEV)/utilities/str \
+           -I$(BOARD_DIR) -I$(HELLO_DIR)
+
+CPPFLAGS = -DCPU_MKL46Z256VLL4 -DFRDM_KL46Z -DFREEDOM $(INCLUDES) \
+           -DPRINTF_FLOAT_ENABLE=0 -DSCANF_FLOAT_ENABLE=0 \
+           -DPRINTF_ADVANCED_ENABLE=0 -DSCANF_ADVANCED_ENABLE=0 -MMD -MP
+CFLAGS   = $(ARCH) -std=gnu99 -Wall -fno-common -ffunction-sections \
+           -fdata-sections -ffreestanding -fno-builtin -g -Os -DNDEBUG
+ASFLAGS  = $(ARCH) -g -D__STARTUP_CLEAR_BSS
+
+LDFLAGS  = $(ARCH) --specs=nano.specs --specs=nosys.specs \
+           -Wl,--gc-sections -static -Wl,-z,muldefs
+LDLIBS   = -Wl,--start-group -lm -lc -lgcc -lnosys -Wl,--end-group
+LD_SCRIPT = $(HELLO_DIR)/armgcc/MKL46Z256xxx4_flash.ld
+OCD_FLAGS = -f interface/cmsis-dap.cfg -c "transport select swd" -f target/klx.cfg
+
+PROD_SRCS = main lcd
+APP_SRCS  = board clock_config pin_mux
+RTOS_C    = tasks queue list port heap_4
+SDK_C = system_MKL46Z4 \
+        fsl_clock fsl_common fsl_gpio fsl_lpsci fsl_uart fsl_smc \
+        fsl_ftfx_controller fsl_ftfx_flash fsl_ftfx_cache fsl_ftfx_flexnvm \
+        fsl_io fsl_log fsl_str fsl_debug_console fsl_assert
+SDK_S = startup_MKL46Z4
+
+vpath %.c $(DEV) $(DEV)/drivers $(DEV)/utilities \
+          $(DEV)/utilities/io $(DEV)/utilities/log $(DEV)/utilities/str \
+          $(RTOS_DIR) $(RTOS_PORT) $(RTOS_MEM)
+vpath %.S $(DEV)/gcc
+
+PROD_OBJS = $(addprefix $(OUT)/, $(addsuffix .o, $(PROD_SRCS)))
+OBJS = $(PROD_OBJS) \
+       $(addprefix $(OUT)/, $(addsuffix .o, $(APP_SRCS) $(RTOS_C) $(SDK_C) $(SDK_S)))
+ELF = $(OUT)/prodcons.elf
+
+.PHONY: all flash clean
+all: $(ELF) $(ELF:.elf=.bin)
+
+$(ELF): $(OBJS) $(LD_SCRIPT)
+	@mkdir -p $(@D)
+	$(CC) $(LDFLAGS) -T$(LD_SCRIPT) -Wl,-Map=$(@:.elf=.map) $(OBJS) $(LDLIBS) -o $@
+	$(SIZE) $@
+
+$(OUT)/%.bin: $(OUT)/%.elf
+	$(OBJCOPY) -O binary $< $@
+
+# Código de la práctica (main.c, lcd.c)
+$(PROD_OBJS): $(OUT)/%.o: $(PROD_DIR)/%.c
+	@mkdir -p $(@D)
+	$(CC) $(CPPFLAGS) $(CFLAGS) -c $< -o $@
+
+# board.c, clock_config.c, pin_mux.c de la demo hello_world
+$(OUT)/%.o: $(HELLO_DIR)/%.c
+	@mkdir -p $(@D)
+	$(CC) $(CPPFLAGS) $(CFLAGS) -c $< -o $@
+
+$(OUT)/%.o: %.c
+	@mkdir -p $(@D)
+	$(CC) $(CPPFLAGS) $(CFLAGS) -c $< -o $@
+
+$(OUT)/%.o: %.S
+	@mkdir -p $(@D)
+	$(CC) $(CPPFLAGS) $(ASFLAGS) -c $< -o $@
+
+flash: $(ELF)
+	$(OPENOCD) $(OCD_FLAGS) -c "program $< verify reset exit"
+
+clean:
+	$(RM) -r build/prodcons
+
+-include $(wildcard $(OUT)/*.d)
