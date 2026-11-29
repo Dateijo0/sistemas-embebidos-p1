@@ -1,11 +1,6 @@
 # ==============================================================
-# Makefile.prodcons - Productores/consumidor con FreeRTOS (FRDM-KL46Z)
-# Basado en Makefile.fletcher. Colócalo junto al Makefile de la práctica 4
-# (donde está SDK/), con la carpeta prodcons/ que contiene:
-#   main.c  FreeRTOSConfig.h  lcd.c  lcd.h   (lcd.* de la rama lcd del repo)
-#
 # Uso:
-#   make -f Makefile.prodcons          (compila)
+#   make -f Makefile.prodcons       
 #   make -f Makefile.prodcons flash
 #   make -f Makefile.prodcons clean
 # ==============================================================
@@ -15,7 +10,6 @@ HELLO_DIR = $(BOARD_DIR)/demo_apps/hello_world
 DEV       = $(SDK)/devices/MKL46Z4
 PROD_DIR  = prodcons
 
-# --- FreeRTOS del SDK (ajusta estas rutas si en tu SDK están en otro sitio) ---
 RTOS_DIR  = $(SDK)/rtos/freertos
 RTOS_PORT = $(RTOS_DIR)/portable/GCC/ARM_CM0
 RTOS_MEM  = $(RTOS_DIR)/portable/MemMang
